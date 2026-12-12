@@ -204,14 +204,21 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
   };
 
   const fileList = () => document.querySelector('[role="listbox"][jsname="wIVhvb"]') || document.querySelector('[role="listbox"][aria-label="Project files"]');
-  const fnList = () => document.querySelector('[role="listbox"][jsname="ZxTFFc"]') || document.querySelector('[role="listbox"][aria-label="Select function to run"]');
+  const fnTrigger = () => document.querySelector('button[jsname="ZxTFFc"]')
+    || document.querySelector('[role="listbox"][jsname="ZxTFFc"]')
+    || document.querySelector('[role="listbox"][aria-label="Select function to run"]');
+  const fnMenu = () => fnTrigger()?.closest('[jsname="oWScMd"]')?.querySelector('[role="menu"]')
+    || [...document.querySelectorAll('ul[role="menu"][jsname="rymPhb"]')].find((m) => m.querySelector('[role="menuitemradio"][data-value]'))
+    || document.querySelector('[role="listbox"][jsname="ZxTFFc"]')
+    || document.querySelector('[role="listbox"][aria-label="Select function to run"]');
   const runButton = () => document.querySelector('button[jsname="XvjrTb"]');
   const logList = () => document.querySelector('[jsname="ikTLpc"]');
 
   const fileOptions = () => [...(fileList()?.querySelectorAll('[role="option"]') || [])];
   const fileName = (opt) => opt.innerText.trim().split('\n')[0];
-  const fnOptions = () => [...(fnList()?.querySelectorAll('[role="option"]') || [])];
-  const selectedFn = () => fnList()?.querySelector('[role="option"][aria-selected="true"]')?.getAttribute('data-value');
+  const fnOptions = () => [...(fnMenu()?.querySelectorAll('[role="menuitemradio"], [role="option"]') || [])];
+  const selectedFn = () => fnMenu()?.querySelector('[role="menuitemradio"][aria-checked="true"], [role="option"][aria-selected="true"]')?.getAttribute('data-value')
+    || fnTrigger()?.querySelector('[jsname="V67aGc"]')?.innerText?.trim();
   const readLogs = () => [...(logList()?.querySelectorAll('[role="listitem"]') || [])].map((row) => {
     const [time = '', level = '', ...rest] = row.innerText.split('\t');
     return { time: time.trim(), level: level.trim(), message: rest.join('\t').trim() };
@@ -244,7 +251,7 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
   };
   for (const name of order) {
     if (!(await openFile(name))) continue;
-    if (await waitFor(hasFn, 2500)) {
+    if (await waitFor(hasFn, isHint(name) ? 8000 : 2500)) {
       found = true;
       break;
     }
@@ -259,13 +266,20 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
     return { status: 'function_not_found', message: `"${functionName}" was not found in ${order.join(', ') || 'any .gs file'}` };
   }
 
-  // 2. Pick it in the function dropdown (open it by pressing the shown option, then press the target)
+  // 2. Pick it in the function dropdown (open it by pressing the trigger, then press the target)
   if (selectedFn() !== functionName) {
-    const shown = fnList().querySelector('[role="option"][aria-selected="true"]') || fnList();
-    press(shown);
-    await waitFor(() => fnList().getAttribute('aria-expanded') === 'true', 3000);
-    await sleep(200);
-    const target = fnOptions().find((o) => o.getAttribute('data-value') === functionName);
+    if (fnTrigger()?.getAttribute('aria-expanded') !== 'true') {
+      const trigger = fnTrigger();
+      const shown = trigger?.getAttribute('role') === 'listbox'
+        ? (trigger.querySelector('[role="option"][aria-selected="true"]') || trigger)
+        : trigger;
+      if (shown) press(shown);
+      await waitFor(() => fnTrigger()?.getAttribute('aria-expanded') === 'true', 3000);
+    }
+    const target = await waitFor(() => {
+      const opt = fnOptions().find((o) => o.getAttribute('data-value') === functionName);
+      return visible(opt) ? opt : null;
+    }, 3000);
     if (target) press(target);
     await waitFor(() => selectedFn() === functionName, 3000);
   }
