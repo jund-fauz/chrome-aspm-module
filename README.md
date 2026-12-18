@@ -18,6 +18,10 @@ script editor (open the file, pick the function, press Run, read the Execution l
    the profile you used last, which opens the editor tab itself.
 4. If Google asks for authorization, the tab is brought to the front and the app shows a
    notice. Confirm in Chrome; the run continues and the result appears in the app log.
+5. **Stop** (in the app or the WebStorm plugin) presses the editor's Stop button for that
+   project's run. If ASPM isn't tracking a run (e.g. it was started by hand or before the app
+   restarted), Stop is pressed in every open editor tab of that project. A run that hasn't
+   pressed Run yet is cancelled before it starts.
 
 ## Notes
 
