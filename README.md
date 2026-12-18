@@ -11,6 +11,9 @@ script editor (open the file, pick the function, press Run, read the Execution l
 
 ## Use
 
+The desktop app is on the Microsoft Store:
+<https://apps.microsoft.com/detail/9P116KDPH87J>. While the app isn't running, the popup links there.
+
 1. Start the app. Within ~30 s the extension connects (badge shows **ON**, the app shows
    "Chrome: connected").
 2. Click a project's **Run** button, pick a function, then **Run in Chrome**.

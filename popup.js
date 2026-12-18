@@ -1,6 +1,7 @@
 async function refresh() {
   const { connected, port } = await chrome.runtime.sendMessage({ type: 'status' });
   document.getElementById('status').className = connected ? 'on' : '';
+  document.getElementById('get-app').style.display = connected ? 'none' : 'block';
   document.getElementById('text').textContent = connected
     ? `Connected to the app (port ${port})`
     : `App not running (looking on port ${port})`;
