@@ -5,9 +5,13 @@ const PORT = 47821; // must match PORT in src/bridge.rs
 const EDITOR_URL = (id) => `https://script.google.com/home/projects/${id}/edit`;
 const SCRIPT_ID_IN_URL = /script\.google\.com\/.*?(?:projects|d)\/([A-Za-z0-9_-]{30,})/;
 const RUN_TIMEOUT_MS = 7 * 60 * 1000; // Apps Script stops executions after 6 minutes
+// Oldest app this extension works with (the first that answers "hello" with "welcome").
+// The app, the WebStorm plugin and this extension ship separately; see notes/compatibility.md.
+const MIN_APP_VERSION = '2.8.0';
 
 let ws = null;
 let lastFocus = 0;
+let appInfo = null; // the app's "welcome" ({ appVersion, minExtensionVersion }), null for apps before 2.8.0
 const busyTabs = new Set();
 const runs = new Map(); // run id -> { scriptId, tabId, stop } for runs in progress
 
@@ -17,9 +21,37 @@ function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
+// ---- version check -----------------------------------------------------------
+
+/** True when `version` is older than `min` ("1.9.9" < "1.10.0"); a missing version counts as older. */
+function isOlder(version, min) {
+  if (!version) return true;
+  const parts = (v) => String(v).trim().replace(/^v/i, '').split('.').map((p) => parseInt(p, 10) || 0);
+  const a = parts(version), b = parts(min);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  }
+  return false;
+}
+
+/** What needs updating for the connected app, or null when both sides are new enough. */
+function versionWarning() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return null;
+  const mine = chrome.runtime.getManifest().version;
+  if (appInfo && appInfo.minExtensionVersion && isOlder(mine, appInfo.minExtensionVersion)) {
+    return { update: 'extension', text: `This extension (${mine}) is older than ASPM ${appInfo.appVersion} needs (${appInfo.minExtensionVersion}). Update it in chrome://extensions.` };
+  }
+  if (isOlder(appInfo && appInfo.appVersion, MIN_APP_VERSION)) {
+    const have = appInfo && appInfo.appVersion ? appInfo.appVersion : 'older than ' + MIN_APP_VERSION;
+    return { update: 'app', text: `The ASPM app (${have}) is older than this extension needs (${MIN_APP_VERSION}). Update ASPM from the Microsoft Store.` };
+  }
+  return null;
+}
+
 function setBadge(connected) {
-  chrome.action.setBadgeText({ text: connected ? 'ON' : '' });
-  chrome.action.setBadgeBackgroundColor({ color: '#2ecc71' });
+  const warn = connected && versionWarning();
+  chrome.action.setBadgeText({ text: connected ? (warn ? '!' : 'ON') : '' });
+  chrome.action.setBadgeBackgroundColor({ color: warn ? '#e67e22' : '#2ecc71' });
 }
 
 let probing = false;
@@ -41,13 +73,17 @@ async function connect() {
   const sock = new WebSocket(`ws://127.0.0.1:${PORT}`);
   ws = sock;
   sock.onopen = async () => {
+    appInfo = null;
     setBadge(true);
+    // Apps before 2.8.0 never answer "hello"; flag them once the answer would have arrived
+    setTimeout(() => { if (ws === sock) setBadge(true); }, 3000);
     send({ type: 'hello', version: chrome.runtime.getManifest().version, scriptIds: await openScriptIds(), focusedAt: lastFocus });
   };
   sock.onmessage = (event) => {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === 'ping') send({ type: 'pong' });
+    if (msg.type === 'welcome') { appInfo = msg; setBadge(true); }
     if (msg.type === 'run') runRequest(msg);
     if (msg.type === 'stop') stopRequest(msg);
     if (msg.type === 'refresh') refreshTabs(msg.scriptId);
@@ -92,7 +128,7 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'status') {
-    sendResponse({ connected: !!ws && ws.readyState === WebSocket.OPEN, port: PORT });
+    sendResponse({ connected: !!ws && ws.readyState === WebSocket.OPEN, port: PORT, appVersion: appInfo && appInfo.appVersion, warning: versionWarning() });
   } else if (msg.type === 'reconnect') {
     connect();
     sendResponse({});
