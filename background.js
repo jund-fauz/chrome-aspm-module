@@ -5,13 +5,22 @@ const PORT = 47821; // must match PORT in src/bridge.rs
 const EDITOR_URL = (id) => `https://script.google.com/home/projects/${id}/edit`;
 const SCRIPT_ID_IN_URL = /script\.google\.com\/.*?(?:projects|d)\/([A-Za-z0-9_-]{30,})/;
 const RUN_TIMEOUT_MS = 7 * 60 * 1000; // Apps Script stops executions after 6 minutes
-// Oldest app this extension works with (the first that answers "hello" with "welcome").
 // The app, the WebStorm plugin and this extension ship separately; see notes/compatibility.md.
-const MIN_APP_VERSION = '2.8.0';
+// Each has a private (build) version, bumped on every change and used for comparisons, and a
+// public version, the one its store shows. Warnings about a store build name public versions.
+
+// Set by package.ps1 in the Chrome Web Store zip, whose manifest carries the public version.
+// In a local (unpacked) build both stay null and the manifest holds the private version.
+const BUILD = { version: null, publicVersion: null };
+const VERSION = BUILD.version || chrome.runtime.getManifest().version;
+
+// Oldest app this extension works with (the first that answers "hello" with "welcome"), and the
+// first Microsoft Store release with it.
+const MIN_APP = { version: '2.8.0', publicVersion: '2.4.0' };
 
 let ws = null;
 let lastFocus = 0;
-let appInfo = null; // the app's "welcome" ({ appVersion, minExtensionVersion }), null for apps before 2.8.0
+let appInfo = null; // the app's "welcome" ({ appVersion, appPublicVersion, minExtensionVersion, ... }), null for apps before 2.8.0
 const busyTabs = new Set();
 const runs = new Map(); // run id -> { scriptId, tabId, stop } for runs in progress
 
@@ -34,16 +43,26 @@ function isOlder(version, min) {
   return false;
 }
 
+/** The connected app's version as the user should read it: its Store version in a Store build. */
+function appVersionText() {
+  return appInfo ? appInfo.appPublicVersion || appInfo.appVersion || null : null;
+}
+
 /** What needs updating for the connected app, or null when both sides are new enough. */
 function versionWarning() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return null;
-  const mine = chrome.runtime.getManifest().version;
-  if (appInfo && appInfo.minExtensionVersion && isOlder(mine, appInfo.minExtensionVersion)) {
-    return { update: 'extension', text: `This extension (${mine}) is older than ASPM ${appInfo.appVersion} needs (${appInfo.minExtensionVersion}). Update it in chrome://extensions.` };
+  if (appInfo && appInfo.minExtensionVersion && isOlder(VERSION, appInfo.minExtensionVersion)) {
+    // A Chrome Web Store build names Web Store versions
+    const have = BUILD.publicVersion || VERSION;
+    const need = BUILD.publicVersion ? appInfo.minExtensionPublicVersion || 'the latest release' : appInfo.minExtensionVersion;
+    return { update: 'extension', text: `This extension (${have}) is older than ASPM ${appVersionText()} needs (${need}). Update it in chrome://extensions.` };
   }
-  if (isOlder(appInfo && appInfo.appVersion, MIN_APP_VERSION)) {
-    const have = appInfo && appInfo.appVersion ? appInfo.appVersion : 'older than ' + MIN_APP_VERSION;
-    return { update: 'app', text: `The ASPM app (${have}) is older than this extension needs (${MIN_APP_VERSION}). Update ASPM from the Microsoft Store.` };
+  if (isOlder(appInfo && appInfo.appVersion, MIN_APP.version)) {
+    // A Store build of the app, or one too old to say (most likely from the Store): Store versions
+    const fromStore = !appInfo || !appInfo.appVersion || !!appInfo.appPublicVersion;
+    const have = appVersionText() || 'an older version';
+    const need = fromStore ? MIN_APP.publicVersion || 'the latest release' : MIN_APP.version;
+    return { update: 'app', text: `The ASPM app (${have}) is older than this extension needs (${need}). Update ASPM from the Microsoft Store.` };
   }
   return null;
 }
@@ -77,7 +96,7 @@ async function connect() {
     setBadge(true);
     // Apps before 2.8.0 never answer "hello"; flag them once the answer would have arrived
     setTimeout(() => { if (ws === sock) setBadge(true); }, 3000);
-    send({ type: 'hello', version: chrome.runtime.getManifest().version, scriptIds: await openScriptIds(), focusedAt: lastFocus });
+    send({ type: 'hello', version: VERSION, publicVersion: BUILD.publicVersion, scriptIds: await openScriptIds(), focusedAt: lastFocus });
   };
   sock.onmessage = (event) => {
     let msg;
@@ -128,7 +147,7 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'status') {
-    sendResponse({ connected: !!ws && ws.readyState === WebSocket.OPEN, port: PORT, appVersion: appInfo && appInfo.appVersion, warning: versionWarning() });
+    sendResponse({ connected: !!ws && ws.readyState === WebSocket.OPEN, port: PORT, appVersion: appVersionText(), warning: versionWarning() });
   } else if (msg.type === 'reconnect') {
     connect();
     sendResponse({});
