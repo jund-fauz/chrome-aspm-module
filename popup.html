@@ -10,13 +10,18 @@
     p { color: #666; font-size: 12px; margin: 8px 0; }
     button { margin-top: 4px; }
     #get-app { display: none; background: #f4f8fd; border: 1px solid #d6e4f5; border-radius: 4px; padding: 8px; margin: 8px 0; }
-    #get-app a { color: #0067c0; font-weight: bold; }
+    #get-app a, #update a { color: #0067c0; font-weight: bold; }
+    #update { display: none; background: #fff6ec; border: 1px solid #f3c99b; border-radius: 4px; padding: 8px; margin: 8px 0; }
   </style>
 </head>
 <body>
   <h1>ASPM Bridge</h1>
   <div id="status"><span class="dot"></span><span id="text">Checking…</span></div>
   <p>Open Apps Script Project Manager and use a project's <b>Run</b> button. The function runs in that project's editor tab here.</p>
+  <div id="update">
+    <span id="update-text"></span>
+    <a id="update-app" href="https://apps.microsoft.com/detail/9P116KDPH87J" target="_blank" rel="noopener">Open the Microsoft Store</a>
+  </div>
   <div id="get-app">
     Don't have the app yet? <a href="https://apps.microsoft.com/detail/9P116KDPH87J" target="_blank" rel="noopener">Get ASPM from the Microsoft Store</a>
   </div>
