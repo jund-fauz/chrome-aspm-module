@@ -9,6 +9,18 @@ script editor (open the file, pick the function, press Run, read the Execution l
 2. Click **Load unpacked** and choose this `chrome-extension` folder.
 3. Do this in every Chrome profile whose Google account owns scripts you want to run.
 
+## Chrome Web Store package
+
+`manifest.json` holds the private version, bumped on every change. `PUBLIC_VERSION` holds the version for the next
+Web Store upload, so the store's numbers never skip. From Git Bash:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1
+```
+
+Output: `dist/aspm-bridge-<public>-webstore.zip`, with the public version in its manifest. If `PUBLIC_VERSION` is
+empty, set it first: one step above the version the Developer Dashboard shows.
+
 ## Use
 
 The desktop app is on the Microsoft Store:
