@@ -9,6 +9,7 @@ const RUN_TIMEOUT_MS = 7 * 60 * 1000; // Apps Script stops executions after 6 mi
 let ws = null;
 let lastFocus = 0;
 const busyTabs = new Set();
+const runs = new Map(); // run id -> { scriptId, tabId, stop } for runs in progress
 
 // ---- connection --------------------------------------------------------------
 
@@ -48,6 +49,7 @@ async function connect() {
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === 'ping') send({ type: 'pong' });
     if (msg.type === 'run') runRequest(msg);
+    if (msg.type === 'stop') stopRequest(msg);
     if (msg.type === 'refresh') refreshTabs(msg.scriptId);
   };
   sock.onclose = () => {
@@ -141,6 +143,9 @@ function waitForLoad(tabId, trigger, timeoutMs = 60000) {
 async function runRequest({ id, scriptId, functionName, fileHint, reload = true }) {
   const progress = (stage, extra = {}) => send({ type: 'progress', id, stage, ...extra });
   const finish = (status, extra = {}) => send({ type: 'result', id, status, ...extra });
+  const run = { scriptId, tabId: null, stop: false };
+  runs.set(id, run);
+  const stopped = () => finish('stopped', { message: 'Stopped before the function started' });
   let tabId = null;
   try {
     const tabs = await scriptTabs(scriptId);
@@ -149,11 +154,11 @@ async function runRequest({ id, scriptId, functionName, fileHint, reload = true 
 
     if (!tab) {
       tab = await chrome.tabs.create({ url: EDITOR_URL(scriptId), active: true });
-      busyTabs.add(tabId = tab.id);
+      busyTabs.add(run.tabId = tabId = tab.id);
       progress('tab_opened');
       await waitForLoad(tab.id);
     } else {
-      busyTabs.add(tabId = tab.id);
+      busyTabs.add(run.tabId = tabId = tab.id);
       await chrome.tabs.update(tab.id, { active: true });
       if (reload) {
         // Pushed code only shows up after a reload. Running a stale editor would also
@@ -165,6 +170,7 @@ async function runRequest({ id, scriptId, functionName, fileHint, reload = true 
       }
     }
 
+    if (run.stop) return stopped();
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: runInEditor,
@@ -175,8 +181,70 @@ async function runRequest({ id, scriptId, functionName, fileHint, reload = true 
   } catch (e) {
     finish('error', { message: String(e?.message || e) });
   } finally {
+    runs.delete(id);
     if (tabId !== null) busyTabs.delete(tabId);
   }
+}
+
+// ---- stopping a function ------------------------------------------------------
+
+// Stops the run `id` if this Chrome has it; otherwise (e.g. a run started before the app or
+// the extension restarted, or by hand) presses Stop in every editor tab of `scriptId`.
+async function stopRequest({ id, scriptId }) {
+  const reply = (status, message) => send({ type: 'stop_result', id: id || '', scriptId, status, message });
+  try {
+    const run = id ? runs.get(id) : null;
+    if (run) {
+      run.stop = true;
+      if (run.tabId === null) return reply('stopping', 'Stopping before the function starts');
+    }
+    const tabIds = run ? [run.tabId] : (await scriptTabs(scriptId)).map((t) => t.id);
+    if (!tabIds.length) return reply('not_running', 'No editor tab of this project is open in Chrome');
+
+    const results = await Promise.all(tabIds.map((tabId) => chrome.scripting
+      .executeScript({ target: { tabId }, func: stopInEditor, args: [{ id: id || '' }] })
+      .then(([r]) => r?.result || 'error', () => 'error')));
+    if (results.includes('clicked')) return reply('stopping', 'Pressed Stop in the editor');
+    if (results.includes('pending')) return reply('stopping', 'Stopping before the function starts');
+    if (run && results.includes('no_button')) return reply('error', 'The function is running but the editor shows no Stop button');
+    if (results.includes('no_button')) return reply('not_running', 'No function is running in the open editor tab');
+    reply('error', 'Could not reach the editor tab');
+  } catch (e) {
+    reply('error', String(e?.message || e));
+  }
+}
+
+// Injected into the editor page; shares its globals with runInEditor (same isolated world).
+// Returns 'clicked', 'pending' (the run has not pressed Run yet) or 'no_button'.
+function stopInEditor({ id }) {
+  const STOP_WORDS = /^(stop|stop execution|hentikan|berhenti|hentikan eksekusi|detener|arrêter|stoppen|parar|interrompi)$/i;
+  const visible = (el) => !!(el && el.offsetParent);
+  const enabled = (el) => !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+  const label = (el) => [el.getAttribute('aria-label'), el.getAttribute('data-tooltip'), el.innerText]
+    .map((t) => (t || '').trim()).filter(Boolean);
+  const inDialog = (el) => !!el.closest('[role="dialog"], [role="alertdialog"]');
+  const isStop = (el) => visible(el) && enabled(el) && !inDialog(el) && label(el).some((t) => STOP_WORDS.test(t));
+  const press = (el) => {
+    const r = el.getBoundingClientRect();
+    const init = { bubbles: true, cancelable: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, init));
+    }
+  };
+
+  // Tell a run still selecting its function not to press Run
+  const requests = (self.__aspmStop = self.__aspmStop || {});
+  if (id) requests[id] = requests[id] || 'requested';
+
+  // Look in the toolbar that holds Run first, then anywhere on the page
+  const buttons = (root) => [...root.querySelectorAll('button, [role="button"]')];
+  let scope = document.querySelector('button[jsname="XvjrTb"]');
+  for (let i = 0; scope && i < 4; i++) scope = scope.parentElement;
+  const stop = (scope && buttons(scope).find(isStop)) || buttons(document).find(isStop);
+  if (!stop) return id && !(self.__aspmStarted || {})[id] ? 'pending' : 'no_button';
+  press(stop);
+  if (id) requests[id] = 'clicked';
+  return 'clicked';
 }
 
 // Injected into the editor page. Must be self-contained (no outer variables).
@@ -225,6 +293,9 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
   });
   const isError = (row) => /error|kesalahan|galat/i.test(row.level);
   const dialogs = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(visible);
+  // Set by stopInEditor: 'requested' (don't start) or 'clicked' (Stop was pressed)
+  const stopState = () => (self.__aspmStop || {})[id];
+  const notStarted = { status: 'stopped', message: 'Stopped before the function started' };
 
   // The function dropdown is missing while the open file has no functions, so don't wait for it
   if (!(await waitFor(() => fileOptions().length && runButton(), 45000))) {
@@ -250,6 +321,7 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
     return !!(await waitFor(selected, 5000));
   };
   for (const name of order) {
+    if (stopState()) return notStarted;
     if (!(await openFile(name))) continue;
     if (await waitFor(hasFn, isHint(name) ? 8000 : 2500)) {
       found = true;
@@ -260,7 +332,8 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
     // Last resort: let the user open the file; keep watching instead of giving up
     const where = fileHint ? `${fileHint}.gs` : 'the file that defines it';
     progress('needs_file', { message: `Could not open the file automatically. Open ${where} in the editor tab to run ${functionName}().` });
-    found = !!(await waitFor(hasFn, 120000, 500));
+    found = !!(await waitFor(() => stopState() || hasFn(), 120000, 500));
+    if (stopState()) return notStarted;
   }
   if (!found) {
     return { status: 'function_not_found', message: `"${functionName}" was not found in ${order.join(', ') || 'any .gs file'}` };
@@ -288,16 +361,30 @@ async function runInEditor({ id, functionName, fileHint, timeoutMs }) {
   }
 
   // 3. Run and watch the execution log
+  if (stopState()) return notStarted;
   const before = readLogs();
   const dialogsBefore = new Set(dialogs());
   const announced = new Set();
+  (self.__aspmStarted = self.__aspmStarted || {})[id] = true;
   press(runButton());
   progress('started');
 
   const start = Date.now();
   let enabledSince = null;
+  let stoppedAt = null;
   while (Date.now() - start < timeoutMs) {
     await sleep(500);
+
+    // After Stop was pressed, wait briefly for the log to close the execution, then report it
+    if (stopState() === 'clicked') {
+      stoppedAt = stoppedAt ?? Date.now();
+      const rows = readLogs();
+      const kept = rows.length >= before.length && before.every((b, i) => JSON.stringify(b) === JSON.stringify(rows[i]));
+      const fresh = kept ? rows.slice(before.length) : rows;
+      const closed = fresh.length >= 2 && fresh[fresh.length - 1].level === fresh[0].level;
+      if (closed || Date.now() - stoppedAt > 15000) return { status: 'stopped', logs: fresh };
+      continue;
+    }
 
     // Authorization / permission dialogs need the user: tell the app, then keep waiting
     for (const dialog of dialogs()) {
