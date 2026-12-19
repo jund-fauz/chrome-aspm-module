@@ -16,7 +16,7 @@ const VERSION = BUILD.version || chrome.runtime.getManifest().version;
 
 // Oldest app this extension works with (the first that answers "hello" with "welcome"), and the
 // first Microsoft Store release with it.
-const MIN_APP = { version: '2.8.0', publicVersion: '2.4.0' };
+const MIN_APP = { version: '2.8.0', publicVersion: '2.5.0' };
 
 let ws = null;
 let lastFocus = 0;

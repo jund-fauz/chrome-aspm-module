@@ -6,9 +6,7 @@ Catatan lengkap + checklist ada di repo app: `main-aspm/notes/compatibility.md`.
   *Load unpacked*); publik = `PUBLIC_VERSION`, versi untuk upload Chrome Web Store berikutnya, jadi
   tidak lompat. `package.ps1` membuat `dist/aspm-bridge-<publik>-webstore.zip`: manifest berisi
   versi publik, dan konstanta `BUILD` di `background.js` diisi kedua versi.
-  `PUBLIC_VERSION` masih kosong karena versi yang di-submit ke Web Store belum diketahui.
-  Isi dari Developer Dashboard sebelum upload berikutnya, lalu isi juga
-  `MIN_EXTENSION_PUBLIC_VERSION` di `main-aspm/src/compat.rs`.
+  Rilis publik terakhir: 1.2.0 (di-submit 2026-12-20), berikutnya 1.3.0.
 - Ekstensi mengirim `hello` dengan `version` (private) dan `publicVersion` (null kecuali build Web
   Store). App (2.8.0+) membalas `welcome` dengan `appVersion`, `appPublicVersion`,
   `minExtensionVersion` dan `minExtensionPublicVersion`. App lama tidak membalas.
@@ -23,3 +21,5 @@ Catatan lengkap + checklist ada di repo app: `main-aspm/notes/compatibility.md`.
   `MIN_EXTENSION_VERSION`.
 - Bump versi di `manifest.json`, dan perbarui tabel riwayat di catatan app. Setelah upload ke Web
   Store, catat di tabel "Rilis publik" di catatan app dan naikkan `PUBLIC_VERSION`.
+
+- Cara upload ke Chrome Web Store (lewat MCP windows-use): `notes/publish-chrome-web-store.md`.
