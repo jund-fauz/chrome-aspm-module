@@ -28,7 +28,10 @@ Pakai MCP windows-use (`windows-mcp`), yang mengendalikan layar dan mouse langsu
 
 ## Riwayat
 
+Versi di tabel ini sudah rilis: jangan di-build ulang atau ditimpa. `PUBLIC_VERSION` harus lebih tinggi
+dari versi yang tayang sebelum menjalankan `package.ps1`.
+
 | Publik | Private | Tanggal submit | Status |
 |---|---|---|---|
-| 1.1.3 | 1.1.3 | - | Tayang (diperbarui 2026-12-18) |
-| 1.2.0 | 1.3.0 (`9c4d15d`) | 2026-12-20 | Menunggu peninjauan |
+| 1.1.3 | 1.1.3 | - | Digantikan 1.2.0 |
+| 1.2.0 | 1.3.0 (`9c4d15d`) | 2026-12-20 | **Tayang** (dicek 2026-12-22) |
